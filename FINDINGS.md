@@ -185,6 +185,7 @@ It runs last (`WledOutput.BuildDrgbMapped`), in linear light, and applies to bot
 | Green too green (emerald) | strip green ~520 nm vs sRGB ~550 nm | `greenToRed 0.25` |
 | Yellow too green, cyan too blue, orange too saturated | strip primaries' relative strength | `chromaGain 1/0.9/0.75` |
 | Dark brown reads orange | no surround on a lone LED | `darkDesat 0.4@160` |
+| Dark navy (and dark red/green) a visible dim colour, not near black | same: no surround | `darkToe 40` (2026-12-07) |
 | White and pastels orange | warm white LED (WLED auto-white "Brighter", then "Accurate") | `wledRgbw 1`, WLED auto-white **None**, `whiteTint 0.2/-0.1/0.8` |
 
 Method: `calibration/mkcard.py` test cards on the PC input (HDR off for SDR), the stale fade off

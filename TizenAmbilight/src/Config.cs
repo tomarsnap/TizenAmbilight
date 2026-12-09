@@ -312,6 +312,7 @@ namespace TizenAmbilight
             WledOutput.HdrWhiteTintB = (float)Math.Max(-1.0, Math.Min(1.0, PrefDouble("hdrWhiteTintB", WledOutput.WhiteTintB)));
             WledOutput.DarkDesat = (float)Math.Max(0.0, Math.Min(1.0, PrefDouble("darkDesat", 0.4)));
             WledOutput.DarkKnee = (float)Math.Max(16.0, Math.Min(255.0, PrefDouble("darkKnee", 160)));
+            WledOutput.DarkToe = Math.Max(0.0, Math.Min(128.0, PrefDouble("darkToe", 40)));
             WledOutput.ChromaR = (float)Math.Max(0.2, Math.Min(2.0, PrefDouble("chromaGainR", 1.0)));
             WledOutput.ChromaG = (float)Math.Max(0.2, Math.Min(2.0, PrefDouble("chromaGainG", 0.9)));
             WledOutput.ChromaB = (float)Math.Max(0.2, Math.Min(2.0, PrefDouble("chromaGainB", 0.75)));

@@ -71,6 +71,7 @@ namespace TizenAmbilight
                     case "wtb": if (dv >= -1.0 && dv <= 1.0) WledOutput.WhiteTintB = (float)dv; break;
                     case "dd": if (dv >= 0.0 && dv <= 1.0) WledOutput.DarkDesat = (float)dv; break;
                     case "dk": if (dv >= 16.0 && dv <= 255.0) WledOutput.DarkKnee = (float)dv; break;
+                    case "dt": if (dv >= 0.0 && dv <= 128.0) WledOutput.DarkToe = dv; break;
                     case "gx": if (dv >= 0.0 && dv <= 1.0) WledOutput.GreenToRed = (float)dv; break;
                     case "wr": if (dv >= 0.1 && dv <= 4.0) cfg.WhiteR = dv; break;
                     case "wg": if (dv >= 0.1 && dv <= 4.0) cfg.WhiteG = dv; break;

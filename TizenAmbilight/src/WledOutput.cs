@@ -28,7 +28,11 @@ namespace TizenAmbilight
     {
         public const byte ProtocolDrgb = 0x02;
         public const int DefaultPort = 21324;
-        public const byte DefaultTimeoutSeconds = 1;
+        /// <summary>2, not 1 (v6-s90c.6). When WLED gets no packet for this long it leaves live mode and shows
+        /// its own colour, which on the reference install is a warm white; with 1 s an occasional Wi-Fi
+        /// dropout or render stall of just over a second flashed the strip white mid-movie. The cost is that
+        /// after a hard kill the strip holds its last frame for 2 s instead of 1.</summary>
+        public const byte DefaultTimeoutSeconds = 2;
 
         /// <summary>WLED accepts at most 490 LEDs in one DRGB datagram (2 + 490*3 = 1472 bytes, one
         /// Ethernet MTU of UDP payload). Larger strips would need the DNRGB protocol.</summary>
@@ -244,7 +248,16 @@ namespace TizenAmbilight
         // gamma > 1 lifts mid-tones (the perceptual "brighter" people actually want);
         // gain is a straight multiplier on top.
         static byte[] _lut;
-        static double _lutGain = double.NaN, _lutGamma = double.NaN, _lutBlack = double.NaN;
+        static double _lutGain = double.NaN, _lutGamma = double.NaN, _lutBlack = double.NaN, _lutToe = double.NaN;
+
+        /// <summary>Shadow roll-off (config <c>darkToe</c>, token <c>dt</c>), in output levels; 0 = off.
+        /// Below this level the curve bends down toward black: out = T*(2u^2 - u^3), u = level/T, which meets
+        /// the plain curve at T with the same slope, halves level T/2 and quarters about T/4.
+        /// Why: a dark navy (max channel ~40) still lit the strip as a clearly blue glow at ~11, while the
+        /// screen reads as near black; a lone LED in a dark room has no brighter surround to make it look
+        /// dark (2026-12-07; the same holds for dark reds and greens). Applied to the brightest channel,
+        /// like the rest of the curve, so hue is kept.</summary>
+        public static double DarkToe = 40;
 
         /// <summary>Tone map, applied per channel. TWO stages, and the order matters:
         ///
@@ -256,12 +269,15 @@ namespace TizenAmbilight
         ///
         ///   2. GAMMA / GAIN on the stretched value, for taste.
         ///
+        ///   3. SHADOW ROLL-OFF below <see cref="DarkToe"/>, so dark scenes fade to near black.
+        ///
         /// black = 16 is the classic video black level (16/255); the app's default of 12 is tuned for
         /// the PQ-decoded plane (see the `black` note in Config.cs).
         /// </summary>
         static byte[] Lut(double gain, double gamma, double black)
         {
-            if (_lut != null && gain == _lutGain && gamma == _lutGamma && black == _lutBlack) return _lut;
+            double toe = DarkToe;
+            if (_lut != null && gain == _lutGain && gamma == _lutGamma && black == _lutBlack && toe == _lutToe) return _lut;
             if (gain <= 0) gain = 1.0;
             if (gamma <= 0) gamma = 1.0;
             if (black < 0) black = 0;
@@ -274,10 +290,11 @@ namespace TizenAmbilight
                 if (x <= 0) { t[v] = 0; continue; }
                 double n = (x / span);                       // stretch back to 0..1
                 x = gain * 255.0 * Math.Pow(n, 1.0 / gamma);
+                if (toe > 0 && x < toe) { double u = x / toe; x = toe * u * u * (2.0 - u); }   // 3. shadow roll-off
                 if (x < 0) x = 0; else if (x > 255) x = 255;
                 t[v] = (byte)(x + 0.5);
             }
-            _lut = t; _lutGain = gain; _lutGamma = gamma; _lutBlack = black;
+            _lut = t; _lutGain = gain; _lutGamma = gamma; _lutBlack = black; _lutToe = toe;
             return t;
         }
 
@@ -299,6 +316,13 @@ namespace TizenAmbilight
         {
             return Send(ip, port, BuildBlackout(ledCount));
         }
+
+        /// <summary>Time between this send and the previous one (any packet, blackouts included), and the
+        /// largest since the last telemetry report (the report resets it). A gap longer than the timeout
+        /// byte means WLED dropped out of live mode because of the app; a strip flash WITHOUT such a gap
+        /// points at the network.</summary>
+        public static long LastGapMs, MaxGapMs;
+        static long _lastSendTs;
 
         static UdpClient _udp;
         static IPAddress _udpAddr;
@@ -334,6 +358,14 @@ namespace TizenAmbilight
                         _udpPort = port;
                     }
                     _udp.Send(payload, payload.Length);
+                    long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                    if (_lastSendTs != 0)
+                    {
+                        long gap = (now - _lastSendTs) * 1000 / System.Diagnostics.Stopwatch.Frequency;
+                        LastGapMs = gap;
+                        if (gap > MaxGapMs) MaxGapMs = gap;
+                    }
+                    _lastSendTs = now;
                 }
                 return null;
             }

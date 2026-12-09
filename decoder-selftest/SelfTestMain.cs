@@ -466,7 +466,8 @@ namespace DecoderSelfTest
             {
                 var z = new ZoneColors(10);
                 for (int i = 0; i < 10; i++) { z.R[i] = (byte)(10 + i); z.G[i] = (byte)(10 + i); z.B[i] = (byte)(10 + i); }
-                // gain 1, gamma 1, black 0 is the identity tone curve, so output bytes are zone bytes.
+                // gain 1, gamma 1, black 0, darkToe 0 is the identity tone curve, so output bytes are zone bytes.
+                double prevToe = WledOutput.DarkToe; WledOutput.DarkToe = 0;
                 byte[] m = WledOutput.BuildDrgbMapped(z, 2, 1.0, 1.0, 0.0, 3, false, 12);
                 Check(m.Length == 2 + 12 * 3, "payload sized to ledCount, not zone count", m.Length.ToString());
                 Check(m[2] == 13 && m[2 + 6 * 3] == 19 && m[2 + 7 * 3] == 10,
@@ -478,6 +479,7 @@ namespace DecoderSelfTest
                 Check(rv[2] == 10 && rv[2 + 1 * 3] == 19 && rv[2 + 9 * 3] == 11,
                       "reverse runs the ring the other way from zone 0",
                       rv[2] + "," + rv[2 + 3] + "," + rv[2 + 27]);
+                WledOutput.DarkToe = prevToe;
                 Check(WledOutput.BuildBlackout(5).Length == 17 && WledOutput.BuildBlackout(5)[1] == WledOutput.BlackoutTimeoutSeconds,
                       "blackout packet: 5 LEDs, blackout timeout byte", "");
                 Check(2 + WledOutput.MaxDrgbLeds * 3 <= 1472, "DRGB LED cap fits one 1472-byte UDP payload",
@@ -635,6 +637,7 @@ namespace DecoderSelfTest
                 var zc = new ZoneColors(1); zc.R[0] = 255; zc.G[0] = 128; zc.B[0] = 0;
                 double prevCg = WledOutput.ChromaGamma; float prevGx = WledOutput.GreenToRed;
                 float pXr = WledOutput.ChromaR, pXg = WledOutput.ChromaG, pXb = WledOutput.ChromaB, pDd = WledOutput.DarkDesat;
+                double pDt = WledOutput.DarkToe; WledOutput.DarkToe = 0;
                 WledOutput.ChromaR = WledOutput.ChromaG = WledOutput.ChromaB = 1f; WledOutput.DarkDesat = 0f; WledOutput.GreenToRed = 0f;
                 WledOutput.ChromaGamma = 2.2;
                 byte[] pk = WledOutput.BuildDrgbMapped(zc, 1, 1.0, 1.0, 0, 0, false, 1);
@@ -667,6 +670,22 @@ namespace DecoderSelfTest
                 Check(pk[2] == 255 && pk[5] == 0, "pure red leaves W off", string.Join(",", pk));
                 WledOutput.Rgbw = false;
                 WledOutput.ChromaGamma = prevCg; WledOutput.GreenToRed = prevGx;
+                // Dark roll-off: dark navy #0a0f28 at gamma 0.6 sits at ~11 without it; darkToe 40 roughly halves
+                // that, keeps the hue (blue stays the brightest channel) and leaves bright colours alone.
+                WledOutput.Rgbw = false; WledOutput.DarkToe = 0;
+                zc.R[0] = 10; zc.G[0] = 15; zc.B[0] = 40;
+                pk = WledOutput.BuildDrgbMapped(zc, 1, 1.0, 0.6, 0, 0, false, 1);
+                int navy0 = pk[4];
+                WledOutput.DarkToe = 40;
+                pk = WledOutput.BuildDrgbMapped(zc, 1, 1.0, 0.6, 0, 0, false, 1);
+                Check(pk[4] >= 3 && pk[4] <= navy0 / 2 && pk[4] > pk[3] && pk[4] > pk[2],
+                      "dark navy rolled toward black (darkToe)", pk[2] + "," + pk[3] + "," + pk[4] + " (blue was " + navy0 + ")");
+                zc.R[0] = 0; zc.G[0] = 0; zc.B[0] = 200;
+                byte bOn = WledOutput.BuildDrgbMapped(zc, 1, 1.0, 0.6, 0, 0, false, 1)[4];
+                WledOutput.DarkToe = 0;
+                byte bOff = WledOutput.BuildDrgbMapped(zc, 1, 1.0, 0.6, 0, 0, false, 1)[4];
+                Check(bOn == bOff, "bright blue untouched by darkToe", bOn + " vs " + bOff);
+                WledOutput.DarkToe = pDt;
                 WledOutput.ChromaR = pXr; WledOutput.ChromaG = pXg; WledOutput.ChromaB = pXb; WledOutput.DarkDesat = pDd;
             }
 

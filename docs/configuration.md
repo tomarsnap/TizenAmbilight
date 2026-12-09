@@ -52,7 +52,7 @@ then copy the values into `config.json`.
 | **Strip** | | |
 | `wledIp` | *(empty)* | WLED controller IPv4 address. **Empty means nothing is sent.** |
 | `wledPort` | `21324` | WLED UDP realtime port |
-| `wledTimeout` | `1` | seconds WLED stays in live mode after the last frame (DRGB timeout byte) |
+| `wledTimeout` | `2` | seconds WLED stays in live mode after the last frame (DRGB timeout byte). When it runs out WLED shows its own colour, so a value under a Wi-Fi hiccup flashes the strip |
 | `ledCount` | `73` | LEDs on the strip, max 490 (one DRGB datagram). Set this. |
 | `zoneCount` | = `ledCount` | screen zones. Fewer than `ledCount` leaves the extra LEDs black. |
 | `mapOffset` / `mapReverse` | `0` / `0` | where the strip starts and which way it runs (see above) |
@@ -74,6 +74,7 @@ then copy the values into `config.json`.
 | `greenToRed` | `0.25` | red added per unit of chromatic green: strip green (~520 nm) is bluer than sRGB green |
 | `chromaGainR` / `G` / `B` | `1` / `0.9` / `0.75` | gains on each channel's chromatic part only (greys untouched): yellow too green → lower G, cyan too blue → lower B |
 | `darkDesat` / `darkKnee` | `0.4` / `160` | saturation removed at black, fading to none at that output level (a lone dim LED shows dark brown as orange) |
+| `darkToe` | `40` | shadow roll-off (0–128 output levels, `0` = off): below it the curve bends toward black, so dark navy/red/green scenes fade to near black instead of a visible dim colour. Also pulls a low `floor` down |
 | `wledRgbw` | `0` | `1` = send DRGBW (4 bytes per LED, max 367) and drive an RGBW strip's white LED from the app. **Set WLED's auto-white mode to None**, or WLED recomputes W |
 | `whiteMix` | `1` | share of each colour's white part moved to the white LED |
 | `whiteGain` | `1` | white LED output relative to full RGB white (W is sent as moved / whiteGain) |
@@ -140,7 +141,7 @@ string-valued token is dropped silently. NaN and Infinity are rejected explicitl
 | `sat` / `hdr` / `range` / `gamut` / `peak` | 0–4 / 0–2 / 0–2 / 0/1 / 100–4000 | colour |
 | `wr` / `wg` / `wb` | 0.1–4 each | `whiteR` / `whiteG` / `whiteB` |
 | `cg` / `gx` / `xr` / `xg` / `xb` | 1–3 / 0–1 / 0.2–2 each | `chromaGamma` / `greenToRed` / `chromaGainR/G/B` |
-| `dd` / `dk` | 0–1 / 16–255 | `darkDesat` / `darkKnee` |
+| `dd` / `dk` / `dt` | 0–1 / 16–255 / 0–128 | `darkDesat` / `darkKnee` / `darkToe` |
 | `rgbw` / `wm` / `wgn` / `wtr` / `wtg` / `wtb` | 0/1 / 0–1 / 0.2–4 / −1–1 each | `wledRgbw` / `whiteMix` / `whiteGain` / `whiteTintR/G/B` |
 | `hwtr` / `hwtg` / `hwtb` | −1–1 each | `hdrWhiteTintR/G/B` |
 | `spatial` / `punch` / `floor` | 0–1 / 0–1 / 0–255 | ambience |

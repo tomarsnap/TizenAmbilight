@@ -34,6 +34,7 @@ namespace TizenAmbilight
             public long ConsecutiveFails;       // reset by any usable frame; drives the blackout
             public double SumCapture, SumDecode, SumTotal, SumZones, SumSmooth;
             public long SendOk, SendFail;
+            public long SendGaps;               // frames sent >= 800 ms after the previous packet
             // ---- power-state telemetry (new; the existing counters above are untouched) ----
             public string PowerState = "unknown";   // last observed: on / standby / unknown->assume_on
             public string PowerRaw = "";            // the raw PowerState token from the local API
@@ -105,6 +106,8 @@ namespace TizenAmbilight
                 { "wled_port", (long)cfg.WledPort },
                 { "wled_sent_ok", st.SendOk },
                 { "wled_sent_fail", st.SendFail },
+                { "wled_send_gaps_800ms", st.SendGaps },
+                { "wled_max_gap_ms", WledOutput.MaxGapMs },
                 // ---- power-state awareness ----
                 { "power_state", st.PowerState ?? "unknown" },
                 { "power_raw", st.PowerRaw ?? "" },
@@ -214,7 +217,7 @@ namespace TizenAmbilight
                           " peak=" + VideoPlaneCapture.HdrPeakNits + " targetFps=" + cfg.TargetFps;
             w["tuning"] = "alpha=" + cfg.Alpha + " gain=" + cfg.Gain + " gamma=" + cfg.Gamma +
                           " saturation=" + cfg.Saturation + " chromaGamma=" + WledOutput.ChromaGamma + " greenToRed=" + WledOutput.GreenToRed + " chromaGain=" + WledOutput.ChromaR + "/" + WledOutput.ChromaG + "/" + WledOutput.ChromaB +
-                          " darkDesat=" + WledOutput.DarkDesat + "@" + WledOutput.DarkKnee +
+                           " darkDesat=" + WledOutput.DarkDesat + "@" + WledOutput.DarkKnee + " darkToe=" + WledOutput.DarkToe +
                           " rgbw=" + (WledOutput.Rgbw ? "on mix=" + WledOutput.WhiteMix + " wgain=" + WledOutput.WhiteGain +
                                       " tint=" + WledOutput.WhiteTintR + "/" + WledOutput.WhiteTintG + "/" + WledOutput.WhiteTintB +
                                       " hdrTint=" + WledOutput.HdrWhiteTintR + "/" + WledOutput.HdrWhiteTintG + "/" + WledOutput.HdrWhiteTintB +
@@ -261,6 +264,7 @@ namespace TizenAmbilight
             lock (_postLock) { _pendingPost = json; }
 
             st.WindowFrames = 0;
+            WledOutput.MaxGapMs = 0;
             st.PpiWindow = 0;
             st.SumCapture = 0; st.SumZones = 0; st.SumTotal = 0; st.SumSmooth = 0; st.SumDecode = 0;
             st.Window.Restart();

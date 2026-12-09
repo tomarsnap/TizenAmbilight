@@ -26,6 +26,7 @@ KNOBS = [  # token, label, min, max, step, value
     ("xb", "blue in mixed colours", 0.2, 2, 0.02, 0.75),
     ("gx", "red added to green", 0, 1, 0.02, 0.25),
     ("dd", "dark colour desaturation", 0, 1, 0.05, 0.4),
+    ("dt", "dark roll-off toward black (0 = off)", 0, 128, 2, 40),
     ("cg", "chroma gamma", 1, 3, 0.05, 2.2),
 ]
 lock = threading.Lock()
