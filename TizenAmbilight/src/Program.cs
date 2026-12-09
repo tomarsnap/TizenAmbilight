@@ -74,7 +74,7 @@ namespace TizenAmbilight
         public const string AppId = "dev.ritwickverma.TizenAmbilight";
         // Bump this whenever behaviour changes. It sat at "v3" through the HDR decode, the BT.2020->709
         // gamut map and the adaptive tone curve, which made build identification useless in telemetry.
-        public const string Version = "v6-s90c.7";
+        public const string Version = "v6-s90c.8";
 
         // ---- failure handling ----
         const int FailSleepMs = 200;                     // pause after a frame-less iteration
@@ -315,6 +315,22 @@ namespace TizenAmbilight
             {
                 try
                 {
+                    // ---- control channel, applied FIRST (v6-s90c.8) ----
+                    // It used to be parsed only after the power gate, and the standby branch `continue`s
+                    // before reaching it. A paused app in TV standby therefore never learned it was paused
+                    // and kept sending blackout packets to WLED (HA history: a 5 s "live" pulse every
+                    // 24-48 min while the switch was off), which blanks a strip that WLED itself should
+                    // own. Applied ONLY WHEN IT CHANGES: ApplyControl parses strings and rebuilds
+                    // LastMapping, so running it per frame allocated fresh strings for nothing.
+                    {
+                        string ctrl = _ctrlBody;
+                        if (ctrl != null && !string.Equals(ctrl, _appliedCtrl, StringComparison.Ordinal))
+                        {
+                            _appliedCtrl = ctrl;
+                            ApplyControl(ctrl, cfg, st);
+                        }
+                    }
+
                     // ---- 0. power-state gate (top of loop) ----
                     // The decision is CACHED for PowerPollCacheMs so the loop is not HTTP-polling the
                     // local API every iteration. The probe sits OUTSIDE the frame's Stopwatch region
@@ -348,6 +364,8 @@ namespace TizenAmbilight
                         // way for the entire standby - a strip glowing orange while the TV is off.
                         // Rate-limited internally, so calling it every iteration is safe.
                         if (!powerWasOff) powerWasOff = true;
+                        // Paused = the app sends NOTHING, standby included: the strip belongs to WLED/HA.
+                        if (!_capturePaused)
                         HoldBlackout(cfg, "panel on->standby: strip blanked, holding black (" +
                                           cfg.LedCount + " LEDs)");
                         // ADAPTIVE standby sleep. The first ~20 iterations use the SHORT sleep so a
@@ -386,12 +404,6 @@ namespace TizenAmbilight
                     // LastMapping with several invariant ToString calls, so running it per frame
                     // allocated fresh strings for nothing.
                     {
-                        string ctrl = _ctrlBody;
-                        if (ctrl != null && !string.Equals(ctrl, _appliedCtrl, StringComparison.Ordinal))
-                        {
-                            _appliedCtrl = ctrl;
-                            ApplyControl(ctrl, cfg, st);
-                        }
                         if (_capturePaused)
                         {
                             if (!_pauseLogged)
