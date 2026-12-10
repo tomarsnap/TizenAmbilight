@@ -184,9 +184,18 @@ It runs last (`WledOutput.BuildDrgbMapped`), in linear light, and applies to bot
 | Mixed colours pale, toward yellow/white | gamma-coded channel ratios sent to linear PWM | `chromaGamma 2.2` |
 | Green too green (emerald) | strip green ~520 nm vs sRGB ~550 nm | `greenToRed 0.25` |
 | Yellow too green, cyan too blue, orange too saturated | strip primaries' relative strength | `chromaGain 1/0.9/0.75` |
-| Dark brown reads orange | no surround on a lone LED | `darkDesat 0.4@160` |
+| Dark brown reads orange | no surround on a lone LED | `darkDesat 0.4@160` (gamma-coded since v6-s90c.9: in linear light it added blue and turned brown pink) |
 | Dark navy (and dark red/green) a visible dim colour, not near black | same: no surround | `darkToe 40` (2026-12-07) |
 | White and pastels orange | warm white LED (WLED auto-white "Brighter", then "Accurate") | `wledRgbw 1`, WLED auto-white **None**, `whiteTint 0.2/-0.1/0.8` |
+| Dark scenes: strip ~5x brighter than the OLED near black | `gamma 0.6` is an exponent of ~1.7, the TV uses 2.4 | `gamma 0.5`, `darkToe 20` (2026-12-10) |
+| Near-black patches green, red or pink specks | 8-bit LEDs: at 1-3 steps rounding sets the hue; dark compression blotches survive 10 px zones | `darkCut 3`, `spatialPasses 8`, rounding keeps the leading channel ahead |
+| Dark brown pink, dark grey-teal blue | the W LED's tint correction is far too coarse at 1-2 steps; the strip's RGB grey is cool | `whiteFull 40` (W share and tint fade in), `whiteLow 0.3` (some plain warm W at black) |
+
+Tools added 2026-12-10: `calibration/viewer.py` (captured frame shown with the TV's gamma 2.4, all 311 zone colours,
+and WLED's live LED output x1 and x8, on one page) and override tokens `ovs/ove/ovr/ovg/ovb/ovw` in `knobs.py`
+to add fixed steps to a range of LEDs. Lessons: at 3-7 of 255 a one-step change in blue was invisible, while one step
+of plain warm W turned a cold dark grey neutral; W with full tint went pink, W carrying the whole grey went yellow.
+The frame preview must use gamma 2.4: shown as sRGB, near-black looked ~10x too bright and dark brown read olive.
 
 Method: `calibration/mkcard.py` test cards on the PC input (HDR off for SDR), the stale fade off
 (`stale=0`, or still cards dim and look wrong), and `calibration/knobs.py` sliders for live tokens.
