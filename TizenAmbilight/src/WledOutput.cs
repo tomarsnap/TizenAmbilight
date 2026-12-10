@@ -133,12 +133,32 @@ namespace TizenAmbilight
                 }
                 else if (ChromaGamma != 1.0)
                 {
+                    // DARK DESATURATION, in the GAMMA-CODED domain. On screen a dark orange reads as brown
+                    // because of the brighter picture around it; a lone dim LED has no such context and
+                    // shows plain orange. Blend dark colours toward their coded luma: fully DarkDesat at
+                    // black, fading to none at DarkKnee (output level). Coded, not linear: in linear light
+                    // a brown is almost pure red (green ~8%), so blending it toward grey added about as
+                    // much blue as green and turned dark brown PINK on the strip (2026-12-09). In the coded
+                    // domain the added blue shrinks under chromaGamma and the colour goes toward a dull
+                    // brown. The coded max drops too, so the muted colour is also a little dimmer.
+                    float cr0 = r0, cg0 = g0, cb0 = b0;
+                    int mx = luma;
+                    if (DarkDesat > 0f && nl < DarkKnee)
+                    {
+                        float k = DarkDesat * (1f - nl / DarkKnee);
+                        float y = 0.2126f * r0 + 0.7152f * g0 + 0.0722f * b0;
+                        cr0 += k * (y - cr0); cg0 += k * (y - cg0); cb0 += k * (y - cb0);
+                        float m = cr0 > cg0 ? (cr0 > cb0 ? cr0 : cb0) : (cg0 > cb0 ? cg0 : cb0);
+                        mx = (int)(m + 0.5f);
+                        if (mx < 1) mx = 1;
+                        nl = t[mx];
+                    }
                     // Channel ratios to linear light: the zone colour is gamma-coded (SDR, and the HDR
                     // decode's gamma 2.2 output) but the strip's PWM is linear, so r/max must become
                     // (r/max)^2.2. Keeping the coded ratio showed #ff8000 with green at 50% of red
                     // instead of ~22%: pale, shifted toward yellow/white.
                     float[] rt = RatioLut();
-                    float rl = nl * rt[r0 * 1024 / luma], gl = nl * rt[g0 * 1024 / luma], bl = nl * rt[b0 * 1024 / luma];
+                    float rl = nl * rt[Ix(cr0, mx)], gl = nl * rt[Ix(cg0, mx)], bl = nl * rt[Ix(cb0, mx)];
                     // Strip green is a deep ~520 nm emerald; sRGB green sits near 550 nm. Adding a little
                     // red per unit of CHROMATIC green (above the colour's white part, linear light) pulls
                     // green toward the screen's hue; greys and white stay neutral. It also softens cyan,
@@ -147,19 +167,22 @@ namespace TizenAmbilight
                     float wl = rl < gl ? (rl < bl ? rl : bl) : (gl < bl ? gl : bl);
                     float cr = (rl - wl) * ChromaR, cgr = (gl - wl) * ChromaG, cb = (bl - wl) * ChromaB;
                     float fr = wl + cr + GreenToRed * cgr, fg = wl + cgr, fb = wl + cb;
-                    // DARK DESATURATION. On screen a dark orange reads as brown because of the brighter
-                    // picture around it; a lone dim LED has no such context and shows plain orange. Blend
-                    // dark colours toward the grey of equal luminance: fully DarkDesat at black, fading to
-                    // none at DarkKnee (output level).
-                    if (DarkDesat > 0f && nl < DarkKnee)
-                    {
-                        float k = DarkDesat * (1f - nl / DarkKnee);
-                        float y = 0.2126f * fr + 0.7152f * fg + 0.0722f * fb;
-                        fr += k * (y - fr); fg += k * (y - fg); fb += k * (y - fb);
-                    }
                     rr = (int)(fr + 0.5f);
                     gg = (int)(fg + 0.5f);
                     bb = (int)(fb + 0.5f);
+                    // KEEP THE LEAD. At a few steps, rounding ties a channel that is clearly weaker with the
+                    // brightest one: dark teal 3.2,3.9,3.7 became 3,4,4 (cyan, read as blue), dark brown
+                    // 1.4,1.1 became 1,1 (green). A channel more than 5% below the brightest is kept one
+                    // step under it. At normal levels a 5% gap is several steps, so this never fires there.
+                    float fm = fr > fg ? (fr > fb ? fr : fb) : (fg > fb ? fg : fb);
+                    int im = rr > gg ? (rr > bb ? rr : bb) : (gg > bb ? gg : bb);
+                    float lim = fm * 0.95f;
+                    if (im > 0)
+                    {
+                        if (fr < lim && rr >= im) rr = im - 1;
+                        if (fg < lim && gg >= im) gg = im - 1;
+                        if (fb < lim && bb >= im) bb = im - 1;
+                    }
                 }
                 else
                 {
@@ -167,8 +190,17 @@ namespace TizenAmbilight
                     rr = (int)(r0 * k + 0.5); gg = (int)(g0 * k + 0.5); bb = (int)(b0 * k + 0.5);
                 }
                 if (rr > 255) rr = 255; if (gg > 255) gg = 255; if (bb > 255) bb = 255;
+                // DARK CUT: a colour whose brightest channel is only a step or two cannot hold its hue
+                // (8-bit LEDs: a dark khaki at red 1 can only be 1,0,0 or 1,1,0, and the green LED is far
+                // brighter per step), so dark compression blotches showed as red/green specks. Send black.
+                if (rr < DarkCut && gg < DarkCut && bb < DarkCut) { rr = gg = bb = 0; }
                 if (rgbw) EmitRgbw(p, o, rr, gg, bb);
                 else { p[o] = (byte)rr; p[o + 1] = (byte)gg; p[o + 2] = (byte)bb; }
+                if ((OvW | OvR | OvG | OvB) != 0 && led >= OvStart && led <= OvEnd)
+                {
+                    p[o] = Add(p[o], OvR); p[o + 1] = Add(p[o + 1], OvG); p[o + 2] = Add(p[o + 2], OvB);
+                    if (rgbw) p[o + 3] = Add(p[o + 3], OvW);
+                }
             }
             return p;
         }
@@ -188,6 +220,12 @@ namespace TizenAmbilight
         /// <summary>W LED output relative to full RGB white at the same value (token <c>wgn</c>, config
         /// <c>whiteGain</c>); W is sent as moved/WhiteGain.</summary>
         public static float WhiteGain = 1f;
+        /// <summary>Brightest-channel level at which the white LED takes its full share (token <c>wf</c>, config
+        /// <c>whiteFull</c>, 0-255; 0 = always full). Below it the share fades linearly to none at black.</summary>
+        public static float WhiteFull = 40f;
+        /// <summary>Share of the white part moved to W at black, rising to the full share at <see cref="WhiteFull"/>
+        /// (token <c>wlo</c>, config <c>whiteLow</c>, 0-1). The tint correction is not applied at black.</summary>
+        public static float WhiteLow = 0.3f;
         /// <summary>Tint correction per unit of W, in RGB units: positive red removes red, positive blue
         /// adds blue (tokens <c>wtr</c>/<c>wtg</c>/<c>wtb</c>, config <c>whiteTintR/G/B</c>). A warm W LED
         /// needs red &gt; 0 and blue &gt; 0.</summary>
@@ -201,17 +239,37 @@ namespace TizenAmbilight
         static void EmitRgbw(byte[] p, int o, int r, int g, int b)
         {
             int m = r < g ? (r < b ? r : b) : (g < b ? g : b);
-            float moved = m * WhiteMix;
+            // Fade the white LED in with brightness. Each W step carries a tint correction (0.8 blue per
+            // step by default) taken out of the other channels; at a step or two that is far too coarse:
+            // dark brown 6.5,3.3,1.7 became R5 G1 B2 W2, i.e. pink (2026-12-10). Below WhiteFull the white
+            // part stays on the RGB LEDs, where a dim colour keeps its own ratio.
+            int top = r > g ? (r > b ? r : b) : (g > b ? g : b);
+            float fade = WhiteFull > 0f && top < WhiteFull ? top / WhiteFull : 1f;
+            // The tint correction fades in with the same ramp, and below WhiteFull a minimum share WhiteLow of
+            // the white part still goes to W: the strip's RGB grey is cool, and at a few steps one plain warm
+            // W step is what makes a dark grey read grey instead of blue-teal (tried by hand with the override
+            // tokens, 2026-12-10). With the full tint at that level the result went pink; with the whole grey
+            // on W it went yellow.
+            float share = WhiteLow + (1f - WhiteLow) * fade;
+            float moved = m * WhiteMix * share;
+            float tc = moved * fade;
             bool h = HdrActive;
-            float fr = r - moved - (h ? HdrWhiteTintR : WhiteTintR) * moved;
-            float fg = g - moved - (h ? HdrWhiteTintG : WhiteTintG) * moved;
-            float fb = b - moved + (h ? HdrWhiteTintB : WhiteTintB) * moved;
+            float fr = r - moved - (h ? HdrWhiteTintR : WhiteTintR) * tc;
+            float fg = g - moved - (h ? HdrWhiteTintG : WhiteTintG) * tc;
+            float fb = b - moved + (h ? HdrWhiteTintB : WhiteTintB) * tc;
             float w = WhiteGain > 0.05f ? moved / WhiteGain : moved;
             p[o]     = Byte(fr);
             p[o + 1] = Byte(fg);
             p[o + 2] = Byte(fb);
             p[o + 3] = Byte(w);
         }
+
+        /// <summary>Tuning aid, live tokens only (<c>ovs</c>/<c>ove</c> = first/last LED, <c>ovr</c>/<c>ovg</c>/
+        /// <c>ovb</c>/<c>ovw</c> = steps added, -16..16): adds fixed steps to the final output of a range of LEDs,
+        /// so a few steps of e.g. white can be tried on one dark patch while the rest of the strip stays live.
+        /// All zero after every start.</summary>
+        public static int OvStart, OvEnd = -1, OvR, OvG, OvB, OvW;
+        static byte Add(byte v, int d) { int x = v + d; return x <= 0 ? (byte)0 : x >= 255 ? (byte)255 : (byte)x; }
 
         static byte Byte(float v) { return v <= 0f ? (byte)0 : v >= 255f ? (byte)255 : (byte)(v + 0.5f); }
 
@@ -228,8 +286,16 @@ namespace TizenAmbilight
         /// (yellow too green -> lower xg; cyan too blue -> lower xb).</summary>
         public static float ChromaR = 1f, ChromaG = 0.9f, ChromaB = 0.75f;
         /// <summary>Saturation removed at black (token <c>dd</c>, config <c>darkDesat</c>), fading linearly to
-        /// none at output level <see cref="DarkKnee"/> (token <c>dk</c>, config <c>darkKnee</c>).</summary>
+        /// none at output level <see cref="DarkKnee"/> (token <c>dk</c>, config <c>darkKnee</c>). Applied to the
+        /// gamma-coded colour since v6-s90c.9 (it was linear and turned dark brown pink).</summary>
         public static float DarkDesat = 0.4f, DarkKnee = 160f;
+        /// <summary>Index into <see cref="RatioLut"/> for channel value <paramref name="v"/> of a colour
+        /// whose brightest channel is <paramref name="max"/>.</summary>
+        static int Ix(float v, int max)
+        {
+            int i = (int)(v * 1024f / max + 0.5f);
+            return i < 0 ? 0 : i > 1024 ? 1024 : i;
+        }
         static float[] _ratioLut; static double _ratioLutG = double.NaN;
         static float[] RatioLut()
         {
@@ -258,6 +324,10 @@ namespace TizenAmbilight
         /// dark (2026-12-07; the same holds for dark reds and greens). Applied to the brightest channel,
         /// like the rest of the curve, so hue is kept.</summary>
         public static double DarkToe = 40;
+
+        /// <summary>Output level below which a colour is sent as black (config <c>darkCut</c>, token <c>dc</c>,
+        /// 0-16; 0 = off): when every channel is under it. See the note in <see cref="BuildDrgbMapped"/>.</summary>
+        public static int DarkCut = 0;
 
         /// <summary>Tone map, applied per channel. TWO stages, and the order matters:
         ///

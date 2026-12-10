@@ -26,6 +26,7 @@ namespace TizenAmbilight
             public double AlphaCut;     // mean per-channel frame delta above which we react FAST
             public double AlphaFast;    // alpha used for those frames (scene cuts)
             public double Spatial;      // perimeter neighbour blend, 0 = off
+            public int SpatialPasses;   // times the blend is applied per frame: wider halo, 1..8
             // ---- letterbox / pillarbox handling ----
             public bool Bars;           // master switch for black-bar detection
             public bool BarRows;        // also test ROWS (letterbox); see the ReadConfig note
@@ -248,6 +249,9 @@ namespace TizenAmbilight
             c.Spatial = PrefDouble("spatial", 0.50);
             if (c.Spatial < 0) c.Spatial = 0;
             if (c.Spatial > 1.0) c.Spatial = 1.0;
+            // One pass reaches one zone each side; with 311 zones that is a single LED, too narrow to
+            // soften a step between two areas of the picture (2026-12-09). Each extra pass widens it.
+            c.SpatialPasses = Math.Max(1, Math.Min(8, PrefInt("spatialPasses", 1)));
             // Bar detection. Columns (pillarbox) detected real 4:3 content on hardware. Rows
             // (letterbox) default OFF: the video plane is scaled to fill the requested box, so on the
             // reference TV it carried no letterbox rows and the row test only produced false
@@ -303,6 +307,8 @@ namespace TizenAmbilight
             // RGBW strips: drive the white LED from the app (DRGBW). Set WLED's auto-white mode to None.
             WledOutput.Rgbw = PrefInt("wledRgbw", 0) != 0;
             WledOutput.WhiteMix = (float)Math.Max(0.0, Math.Min(1.0, PrefDouble("whiteMix", 1.0)));
+            WledOutput.WhiteFull = (float)Math.Max(0.0, Math.Min(255.0, PrefDouble("whiteFull", 40)));
+            WledOutput.WhiteLow = (float)Math.Max(0.0, Math.Min(1.0, PrefDouble("whiteLow", 0.3)));
             WledOutput.WhiteGain = (float)Math.Max(0.2, Math.Min(4.0, PrefDouble("whiteGain", 1.0)));
             WledOutput.WhiteTintR = (float)Math.Max(-1.0, Math.Min(1.0, PrefDouble("whiteTintR", 0.2)));
             WledOutput.WhiteTintG = (float)Math.Max(-1.0, Math.Min(1.0, PrefDouble("whiteTintG", -0.1)));
@@ -312,6 +318,7 @@ namespace TizenAmbilight
             WledOutput.HdrWhiteTintB = (float)Math.Max(-1.0, Math.Min(1.0, PrefDouble("hdrWhiteTintB", WledOutput.WhiteTintB)));
             WledOutput.DarkDesat = (float)Math.Max(0.0, Math.Min(1.0, PrefDouble("darkDesat", 0.4)));
             WledOutput.DarkKnee = (float)Math.Max(16.0, Math.Min(255.0, PrefDouble("darkKnee", 160)));
+            WledOutput.DarkCut = Math.Max(0, Math.Min(16, PrefInt("darkCut", 0)));
             WledOutput.DarkToe = Math.Max(0.0, Math.Min(128.0, PrefDouble("darkToe", 40)));
             WledOutput.ChromaR = (float)Math.Max(0.2, Math.Min(2.0, PrefDouble("chromaGainR", 1.0)));
             WledOutput.ChromaG = (float)Math.Max(0.2, Math.Min(2.0, PrefDouble("chromaGainG", 0.9)));

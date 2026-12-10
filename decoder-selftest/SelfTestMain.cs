@@ -658,8 +658,22 @@ namespace DecoderSelfTest
                 WledOutput.DarkDesat = 0.4f;
                 pk = WledOutput.BuildDrgbMapped(zc, 1, 1.0, 0.6, 0, 0, false, 1);
                 Check(pk[3] > g0 && pk[2] < r0b - 4, "dark brown is desaturated (darkDesat)", pk[2] + "," + pk[3] + "," + pk[4] + " (green was " + g0 + ")");
+                // Reddish dark brown #541a00 (2026-12-09 scene): the linear-light version gave it as much blue
+                // as green, i.e. pink. In the coded domain green must clearly outweigh the added blue.
+                zc.R[0] = 84; zc.G[0] = 26; zc.B[0] = 0; WledOutput.DarkToe = 20;
+                pk = WledOutput.BuildDrgbMapped(zc, 1, 1.0, 0.6, 0, 0, false, 1);
+                Check(pk[3] >= 2 * pk[4] && pk[3] >= 1 && pk[2] > pk[3], "dark brown desaturates toward brown, not pink", pk[2] + "," + pk[3] + "," + pk[4]);
+                // Dark teal-grey #232c2b (2026-12-10): green leads blue by a few %, and must still lead after
+                // rounding at 3-4 steps instead of tying (cyan).
+                zc.R[0] = 35; zc.G[0] = 44; zc.B[0] = 43; WledOutput.DarkToe = 20;
+                WledOutput.ChromaG = 0.9f; WledOutput.ChromaB = 0.75f; WledOutput.GreenToRed = 0.25f;   // app defaults
+                pk = WledOutput.BuildDrgbMapped(zc, 1, 1.0, 0.5, 0, 0, false, 1);
+                WledOutput.ChromaG = 1f; WledOutput.ChromaB = 1f; WledOutput.GreenToRed = 0f;
+                Check(pk[3] > pk[4] && pk[3] > pk[2] && pk[4] > 0, "dark teal keeps green ahead of blue", pk[2] + "," + pk[3] + "," + pk[4]);
+                WledOutput.DarkToe = 0;
                 // RGBW: white goes to W with its tint cancelled; a pure colour leaves W at 0.
-                WledOutput.DarkDesat = 0f; WledOutput.Rgbw = true; WledOutput.WhiteMix = 1f; WledOutput.WhiteGain = 1f;
+                float pWf = WledOutput.WhiteFull;
+                WledOutput.DarkDesat = 0f; WledOutput.Rgbw = true; WledOutput.WhiteMix = 1f; WledOutput.WhiteGain = 1f; WledOutput.WhiteFull = 40f;
                 WledOutput.WhiteTintR = 0.2f; WledOutput.WhiteTintG = 0f; WledOutput.WhiteTintB = 0.3f;
                 zc.R[0] = 200; zc.G[0] = 200; zc.B[0] = 200;
                 pk = WledOutput.BuildDrgbMapped(zc, 1, 1.0, 1.0, 0, 0, false, 1);
@@ -668,6 +682,12 @@ namespace DecoderSelfTest
                 zc.R[0] = 255; zc.G[0] = 0; zc.B[0] = 0;
                 pk = WledOutput.BuildDrgbMapped(zc, 1, 1.0, 1.0, 0, 0, false, 1);
                 Check(pk[2] == 255 && pk[5] == 0, "pure red leaves W off", string.Join(",", pk));
+                // A dim brown gets at most a step of plain W and no blue tint: the pink case of 2026-12-10
+                // (R5 G1 B2 W2 with the full tint at that level).
+                zc.R[0] = 7; zc.G[0] = 3; zc.B[0] = 2; WledOutput.ChromaGamma = 1.0;
+                pk = WledOutput.BuildDrgbMapped(zc, 1, 1.0, 1.0, 0, 0, false, 1);
+                Check(pk[5] <= 1 && pk[4] <= 2 && pk[3] >= pk[4] && pk[2] > pk[3], "dim brown: no tint blue, at most one W step", string.Join(",", pk));
+                WledOutput.ChromaGamma = 2.2; WledOutput.WhiteFull = pWf;
                 WledOutput.Rgbw = false;
                 WledOutput.ChromaGamma = prevCg; WledOutput.GreenToRed = prevGx;
                 // Dark roll-off: dark navy #0a0f28 at gamma 0.6 sits at ~11 without it; darkToe 40 roughly halves
@@ -685,6 +705,14 @@ namespace DecoderSelfTest
                 WledOutput.DarkToe = 0;
                 byte bOff = WledOutput.BuildDrgbMapped(zc, 1, 1.0, 0.6, 0, 0, false, 1)[4];
                 Check(bOn == bOff, "bright blue untouched by darkToe", bOn + " vs " + bOff);
+                // Dark cut: a speck at a step or two goes black; anything brighter is untouched.
+                WledOutput.DarkCut = 3; zc.R[0] = 2; zc.G[0] = 1; zc.B[0] = 0;
+                pk = WledOutput.BuildDrgbMapped(zc, 1, 1.0, 1.0, 0, 0, false, 1);
+                Check(pk[2] == 0 && pk[3] == 0 && pk[4] == 0, "2,1,0 sent black (darkCut 3)", pk[2] + "," + pk[3] + "," + pk[4]);
+                zc.R[0] = 3;
+                pk = WledOutput.BuildDrgbMapped(zc, 1, 1.0, 1.0, 0, 0, false, 1);
+                Check(pk[2] == 3, "3,1,0 kept (darkCut 3)", pk[2] + "," + pk[3] + "," + pk[4]);
+                WledOutput.DarkCut = 0;
                 WledOutput.DarkToe = pDt;
                 WledOutput.ChromaR = pXr; WledOutput.ChromaG = pXg; WledOutput.ChromaB = pXb; WledOutput.DarkDesat = pDd;
             }

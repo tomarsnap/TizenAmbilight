@@ -61,6 +61,14 @@ namespace TizenAmbilight
                     case "xg": if (dv >= 0.2 && dv <= 2.0) WledOutput.ChromaG = (float)dv; break;
                     case "xb": if (dv >= 0.2 && dv <= 2.0) WledOutput.ChromaB = (float)dv; break;
                     case "rgbw": if (dv == 0 || dv == 1) WledOutput.Rgbw = dv != 0; break;
+                    case "ovs": if (dv >= 0.0 && dv <= 1023.0) WledOutput.OvStart = (int)dv; break;
+                    case "ove": if (dv >= -1.0 && dv <= 1023.0) WledOutput.OvEnd = (int)dv; break;
+                    case "ovr": if (dv >= -16.0 && dv <= 16.0) WledOutput.OvR = (int)dv; break;
+                    case "ovg": if (dv >= -16.0 && dv <= 16.0) WledOutput.OvG = (int)dv; break;
+                    case "ovb": if (dv >= -16.0 && dv <= 16.0) WledOutput.OvB = (int)dv; break;
+                    case "ovw": if (dv >= -16.0 && dv <= 16.0) WledOutput.OvW = (int)dv; break;
+                    case "wlo": if (dv >= 0.0 && dv <= 1.0) WledOutput.WhiteLow = (float)dv; break;
+                    case "wf": if (dv >= 0.0 && dv <= 255.0) WledOutput.WhiteFull = (float)dv; break;
                     case "wm": if (dv >= 0.0 && dv <= 1.0) WledOutput.WhiteMix = (float)dv; break;
                     case "wgn": if (dv >= 0.2 && dv <= 4.0) WledOutput.WhiteGain = (float)dv; break;
                     case "hwtr": if (dv >= -1.0 && dv <= 1.0) WledOutput.HdrWhiteTintR = (float)dv; break;
@@ -71,6 +79,7 @@ namespace TizenAmbilight
                     case "wtb": if (dv >= -1.0 && dv <= 1.0) WledOutput.WhiteTintB = (float)dv; break;
                     case "dd": if (dv >= 0.0 && dv <= 1.0) WledOutput.DarkDesat = (float)dv; break;
                     case "dk": if (dv >= 16.0 && dv <= 255.0) WledOutput.DarkKnee = (float)dv; break;
+                    case "dc": if (dv >= 0.0 && dv <= 16.0 && dv == Math.Floor(dv)) WledOutput.DarkCut = (int)dv; break;
                     case "dt": if (dv >= 0.0 && dv <= 128.0) WledOutput.DarkToe = dv; break;
                     case "gx": if (dv >= 0.0 && dv <= 1.0) WledOutput.GreenToRed = (float)dv; break;
                     case "wr": if (dv >= 0.1 && dv <= 4.0) cfg.WhiteR = dv; break;
@@ -121,6 +130,7 @@ namespace TizenAmbilight
                     case "afast": if (dv >= 0.02 && dv <= 1.0) cfg.AlphaFast = dv; break;
                     case "acut":  if (dv >= 0.0 && dv <= 200.0) cfg.AlphaCut = dv; break;
                     case "spatial": if (dv >= 0.0 && dv <= 1.0) cfg.Spatial = dv; break;
+                    case "sp": if (dv >= 1.0 && dv <= 8.0 && dv == Math.Floor(dv)) cfg.SpatialPasses = (int)dv; break;
                     case "bars":  if (dv == 0 || dv == 1) cfg.Bars = dv != 0; break;
                     case "brows": if (dv == 0 || dv == 1) cfg.BarRows = dv != 0; break;
                     case "bthr":  if (dv >= 4 && dv <= 80) cfg.BarThresh = (int)Math.Round(dv); break;

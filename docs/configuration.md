@@ -73,10 +73,13 @@ then copy the values into `config.json`.
 | `chromaGamma` | `2.2` | each channel's ratio to the brightest is raised to this power, so gamma-coded ratios become linear for the strip's PWM. `1` = pre-v6-s90c.5 behaviour |
 | `greenToRed` | `0.25` | red added per unit of chromatic green: strip green (~520 nm) is bluer than sRGB green |
 | `chromaGainR` / `G` / `B` | `1` / `0.9` / `0.75` | gains on each channel's chromatic part only (greys untouched): yellow too green → lower G, cyan too blue → lower B |
-| `darkDesat` / `darkKnee` | `0.4` / `160` | saturation removed at black, fading to none at that output level (a lone dim LED shows dark brown as orange) |
+| `darkDesat` / `darkKnee` | `0.4` / `160` | saturation removed at black, fading to none at that output level (a lone dim LED shows dark brown as orange). Applied to the gamma-coded colour, so a brown goes dull, not pink |
+| `darkCut` | `0` | colours whose channels are all below this output level (0–16) are sent black: at a step or two an LED cannot show the hue, so dark compression blotches came out as red/green specks. `0` = off |
 | `darkToe` | `40` | shadow roll-off (0–128 output levels, `0` = off): below it the curve bends toward black, so dark navy/red/green scenes fade to near black instead of a visible dim colour. Also pulls a low `floor` down |
 | `wledRgbw` | `0` | `1` = send DRGBW (4 bytes per LED, max 367) and drive an RGBW strip's white LED from the app. **Set WLED's auto-white mode to None**, or WLED recomputes W |
 | `whiteMix` | `1` | share of each colour's white part moved to the white LED |
+| `whiteFull` | `40` | brightest-channel level (0–255) from which the white LED takes its full share; below it the share fades to none at black, because the white LED's tint correction is too coarse at a step or two (dark brown came out pink). The tint correction follows the same ramp. `0` = always full |
+| `whiteLow` | `0.3` | share of the white part still sent to the white LED at black (rising to full at `whiteFull`), without tint correction: the strip's RGB grey is cool, and a step of plain warm white makes a dark grey read grey |
 | `whiteGain` | `1` | white LED output relative to full RGB white (W is sent as moved / whiteGain) |
 | `whiteTintR` / `G` / `B` | `0.2` / `-0.1` / `0.8` | per unit of W: red removed, green removed (negative adds), blue added; cancels a warm white LED |
 | `hdrWhiteTintR` / `G` / `B` | = `whiteTint*` | the same, used while the content is HDR (the TV's HDR picture mode may render white cooler) |
@@ -84,6 +87,7 @@ then copy the values into `config.json`.
 | `alpha` | `0.25` | EMA smoothing for small changes (lower = smoother) |
 | `alphaFast` / `alphaCut` | `0.75` / `18` | faster smoothing used when the frame delta exceeds `alphaCut` (scene cuts) |
 | `spatial` | `0.50` | blend between neighbouring zones |
+| `spatialPasses` | `1` | times that blend is applied per frame (1–8); each pass widens the softening by one zone each side |
 | `punch` / `punchFrames` | `0.15` / `5` | brief brightness overshoot on a cut |
 | `floor` | `0` | minimum zone level. 0 keeps true blacks. Must exceed `black` to have any effect. |
 | `staleMs` / `staleLevel` | `6000` / `0.35` | fade to this level after the picture has been frozen this long (video plane / file backend only; the sampler never fades) |
@@ -141,10 +145,12 @@ string-valued token is dropped silently. NaN and Infinity are rejected explicitl
 | `sat` / `hdr` / `range` / `gamut` / `peak` | 0–4 / 0–2 / 0–2 / 0/1 / 100–4000 | colour |
 | `wr` / `wg` / `wb` | 0.1–4 each | `whiteR` / `whiteG` / `whiteB` |
 | `cg` / `gx` / `xr` / `xg` / `xb` | 1–3 / 0–1 / 0.2–2 each | `chromaGamma` / `greenToRed` / `chromaGainR/G/B` |
-| `dd` / `dk` / `dt` | 0–1 / 16–255 / 0–128 | `darkDesat` / `darkKnee` / `darkToe` |
-| `rgbw` / `wm` / `wgn` / `wtr` / `wtg` / `wtb` | 0/1 / 0–1 / 0.2–4 / −1–1 each | `wledRgbw` / `whiteMix` / `whiteGain` / `whiteTintR/G/B` |
+| `dd` / `dk` / `dt` / `dc` | 0–1 / 16–255 / 0–128 / 0–16 | `darkDesat` / `darkKnee` / `darkToe` / `darkCut` |
+| `wlo` | 0–1 | `whiteLow` |
+| `rgbw` / `wm` / `wf` / `wgn` / `wtr` / `wtg` / `wtb` | 0/1 / 0–1 / 0–255 / 0.2–4 / −1–1 each | `wledRgbw` / `whiteMix` / `whiteFull` / `whiteGain` / `whiteTintR/G/B` |
 | `hwtr` / `hwtg` / `hwtb` | −1–1 each | `hdrWhiteTintR/G/B` |
-| `spatial` / `punch` / `floor` | 0–1 / 0–1 / 0–255 | ambience |
+| `ovs` / `ove` / `ovr` / `ovg` / `ovb` / `ovw` | 0–1023 / −1–1023 / −16–16 each | tuning aid: add fixed steps of R/G/B/W to the final output of LEDs `ovs`..`ove` (physical LED index, as WLED counts). Not saved; off after every start |
+| `spatial` / `sp` / `punch` / `floor` | 0–1 / 1–8 / 0–1 / 0–255 | ambience (`sp` = `spatialPasses`) |
 | `stale` / `stalevel` | 0–600000 ms / 0–1 | stale-picture fade |
 | `bars` / `brows` / `bthr` | 0/1 / 0/1 / 4–80 | black-bar detection |
 | `zs` / `fps` | 1–8 / 0–120 | zone stride, frame cap |

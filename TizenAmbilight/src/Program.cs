@@ -74,7 +74,7 @@ namespace TizenAmbilight
         public const string AppId = "dev.ritwickverma.TizenAmbilight";
         // Bump this whenever behaviour changes. It sat at "v3" through the HDR decode, the BT.2020->709
         // gamut map and the adaptive tone curve, which made build identification useless in telemetry.
-        public const string Version = "v6-s90c.8";
+        public const string Version = "v6-s90c.14";
 
         // ---- failure handling ----
         const int FailSleepMs = 200;                     // pause after a frame-less iteration
@@ -882,7 +882,7 @@ namespace TizenAmbilight
                     shaped.CopyFrom(smoothed);
                     // blend along the perimeter so adjacent zones merge into one halo instead of
                     // reading as discrete patches (zone order is already the ring, so it wraps)
-                    Colors.SpatialRing(shaped, cfg.Spatial);
+                    for (int pass = 0; pass < cfg.SpatialPasses; pass++) Colors.SpatialRing(shaped, cfg.Spatial);
                     ssw.Stop();
                     double sMs = ssw.Elapsed.TotalMilliseconds;
 

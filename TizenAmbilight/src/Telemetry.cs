@@ -217,8 +217,10 @@ namespace TizenAmbilight
                           " peak=" + VideoPlaneCapture.HdrPeakNits + " targetFps=" + cfg.TargetFps;
             w["tuning"] = "alpha=" + cfg.Alpha + " gain=" + cfg.Gain + " gamma=" + cfg.Gamma +
                           " saturation=" + cfg.Saturation + " chromaGamma=" + WledOutput.ChromaGamma + " greenToRed=" + WledOutput.GreenToRed + " chromaGain=" + WledOutput.ChromaR + "/" + WledOutput.ChromaG + "/" + WledOutput.ChromaB +
-                           " darkDesat=" + WledOutput.DarkDesat + "@" + WledOutput.DarkKnee + " darkToe=" + WledOutput.DarkToe +
-                          " rgbw=" + (WledOutput.Rgbw ? "on mix=" + WledOutput.WhiteMix + " wgain=" + WledOutput.WhiteGain +
+                           " darkDesat=" + WledOutput.DarkDesat + "@" + WledOutput.DarkKnee + " darkToe=" + WledOutput.DarkToe + " darkCut=" + WledOutput.DarkCut +
+                          " rgbw=" + (WledOutput.Rgbw ? "on mix=" + WledOutput.WhiteMix + " wfull=" + WledOutput.WhiteFull + " wlow=" + WledOutput.WhiteLow +
+                               (WledOutput.OvEnd >= WledOutput.OvStart ? " override=LED" + WledOutput.OvStart + "-" + WledOutput.OvEnd + ":" +
+                                WledOutput.OvR + "/" + WledOutput.OvG + "/" + WledOutput.OvB + "/" + WledOutput.OvW : "") + " wgain=" + WledOutput.WhiteGain +
                                       " tint=" + WledOutput.WhiteTintR + "/" + WledOutput.WhiteTintG + "/" + WledOutput.WhiteTintB +
                                       " hdrTint=" + WledOutput.HdrWhiteTintR + "/" + WledOutput.HdrWhiteTintG + "/" + WledOutput.HdrWhiteTintB +
                                       (WledOutput.HdrActive ? " (hdr)" : " (sdr)") : "off") + " white=" + cfg.WhiteR + "/" + cfg.WhiteG +
@@ -245,7 +247,7 @@ namespace TizenAmbilight
                             " lastPunch=" + Math.Round(st.LastPunch, 3) + " floor=" + cfg.Floor +
                             " staleMs=" + cfg.StaleMs + " staleLevel=" + cfg.StaleLevel;
             w["smoothing"] = "alphaSlow=" + cfg.Alpha + " alphaFast=" + cfg.AlphaFast +
-                             " cutAt=" + cfg.AlphaCut + " spatial=" + cfg.Spatial +
+                             " cutAt=" + cfg.AlphaCut + " spatial=" + cfg.Spatial + "x" + cfg.SpatialPasses +
                              " lastAlpha=" + Math.Round(st.LastAlpha, 3) +
                              " lastDelta=" + Math.Round(st.LastDelta, 2);
             w["mapping_live"] = st.LastMapping;
