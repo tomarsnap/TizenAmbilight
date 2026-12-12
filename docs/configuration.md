@@ -96,7 +96,7 @@ then copy the values into `config.json`.
 | `bandFrac` | `0.08` | depth of the sampled border band, as a fraction of the frame |
 | `zoneSample` | `3` | pixel stride inside a zone (1 = every pixel) |
 | `bars` | `1` | black-bar detection (pillarbox columns) |
-| `barRows` | `0` | also detect letterbox rows (false positives on the reference TV) |
+| `barRows` | `1` | also detect letterbox rows (on in this fork: the full-frame plane carries baked-in bars; upstream defaults `0`) |
 | `barThresh` / `barHold` | `18` / `8` | bar luma threshold; frames before adopting a new crop |
 | **Helpers and diagnostics** | | |
 | `controlUrl` | *(empty)* | live control channel URL, e.g. `http://192.168.1.10:8792/control` |

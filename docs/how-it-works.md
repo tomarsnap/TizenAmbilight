@@ -160,10 +160,12 @@ WLED's own segment output, which is why they must be written black rather than s
 
 ### Black bars
 
-Pillarbox (column) detection is on by default and finds real 4:3 content. Letterbox (row) detection is
-off by default (`barRows`): on the reference TV, the library scales the content to fill the requested
-box, so the plane carries no letterbox rows. The row test could only produce false positives there,
-and it was observed cropping 25% of the picture. Adopting a crop needs `barHold` stable frames, and
+Pillarbox (column) detection is on by default and finds real 4:3 content. Letterbox (row) detection
+(`barRows`) is on by default in this fork. Upstream turns it off: on its reference TV the library scales
+the content to fill the requested box, so the plane carries no letterbox rows, and the row test was
+observed cropping 25% of the picture. The S90C's full-frame plane does carry bars that are baked into
+the stream (a 2.39:1 show: 68 flat rows at the black level top and bottom, deeper than the 43 px
+top/bottom bands), so without the row test the top and bottom of the strip stay black. Adopting a crop needs `barHold` stable frames, and
 giving it back needs six times as many, so a bright cut inside a letterboxed film does not make the
 strip twitch.
 

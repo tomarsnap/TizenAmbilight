@@ -253,12 +253,14 @@ namespace TizenAmbilight
             // soften a step between two areas of the picture (2026-12-09). Each extra pass widens it.
             c.SpatialPasses = Math.Max(1, Math.Min(8, PrefInt("spatialPasses", 1)));
             // Bar detection. Columns (pillarbox) detected real 4:3 content on hardware. Rows
-            // (letterbox) default OFF: the video plane is scaled to fill the requested box, so on the
-            // reference TV it carried no letterbox rows and the row test only produced false
-            // positives (observed cropping 25% of the picture). `barRows=1` re-enables it for a
-            // device whose plane does carry them.
+            // (letterbox): upstream defaults them OFF because its scaled plane carried no letterbox
+            // rows and the row test only produced false positives there (observed cropping 25% of the
+            // picture). The S90C full-frame plane DOES carry bars baked into the stream: a 2.39:1
+            // show arrived with rows 0-67 and 472-539 flat at 16, deeper than the 43 px top/bottom
+            // bands, so the top and bottom of the strip stayed black (2026-12-12). The row test found
+            // exactly 68..472 there, so this fork defaults it ON; `barRows=0` turns it off.
             c.Bars = PrefInt("bars", 1) != 0;
-            c.BarRows = PrefInt("barRows", 0) != 0;
+            c.BarRows = PrefInt("barRows", 1) != 0;
             // 18, not 24. A genuine bar reads the PQ black level (16, measured); dark PICTURE reads
             // 21-26, so 24 cropped real picture whenever a scene went dark. The detector also
             // requires flatness, so this only has to clear the black level.
