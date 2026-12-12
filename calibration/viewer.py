@@ -116,6 +116,14 @@ def state():
         m = re.search(r"mapOffset=(\d+)", d.get("mapping", "") or "")
         if m: out["map_offset"] = int(m.group(1))
         out["zone_count"] = d.get("zone_count", args.zones)
+        # Active picture inside letterbox/pillarbox bars (telemetry "bars"): the app slides its bands inside
+        # it, so the band drawn on the frame must follow it. rows=0..0 means the row test is off (full height).
+        b = re.search(r"rows=(\d+)\.\.(\d+) cols=(\d+)\.\.(\d+)", d.get("bars", "") or "")
+        if b:
+            t, bo, l, r = map(int, b.groups())
+            if bo <= t: t, bo = 0, 540
+            if r <= l: l, r = 0, 960
+            out["active"] = [t / 540, bo / 540, l / 960, r / 960]
         out["info"] = " | ".join(str(d.get(k, "")) for k in ("version", "signal", "tuning"))
     except Exception as e:
         out["info"] = "no telemetry yet: %s" % e
@@ -143,7 +151,11 @@ function rect(z,gap,th){const[e,a,b]=z;
 function draw(){
   g.fillStyle='#000';g.fillRect(0,0,cv.width,cv.height);hits=[];
   if(img.complete&&img.naturalWidth){g.drawImage(img,FX,FY,FW,FH);
-    g.strokeStyle='rgba(255,255,255,.35)';g.setLineDash([4,4]);g.strokeRect(FX+FW*BAND,FY+FH*BAND,FW*(1-2*BAND),FH*(1-2*BAND));g.setLineDash([]);}
+    // active picture (solid) and the inner edge of the sampling band (dashed); the band is 8% of the FULL
+    // frame thick, measured inward from the active area's edges, as in ZoneEngine
+    const A=(S&&S.active)||[0,1,0,1],ax=FX+A[2]*FW,ay=FY+A[0]*FH,aw=(A[3]-A[2])*FW,ah=(A[1]-A[0])*FH;
+    g.strokeStyle='rgba(255,255,255,.5)';g.strokeRect(ax,ay,aw,ah);
+    g.strokeStyle='rgba(255,255,255,.35)';g.setLineDash([4,4]);g.strokeRect(ax+FW*BAND,ay+FH*BAND,aw-2*FW*BAND,ah-2*FH*BAND);g.setLineDash([]);}
   else{g.fillStyle='#333';g.fillText('no frame dump yet: send the control token dump=1',FX+20,FY+20);}
   if(!S)return;const n=S.zone_count,G=geom(n);
   S.zones.forEach((h,i)=>{if(S.zones.length!=n)return;const r=rect(G[i],10,40);g.fillStyle=h;g.fillRect(...r);hits.push([r,'zone '+i+' '+G[i][0]+' '+h]);});

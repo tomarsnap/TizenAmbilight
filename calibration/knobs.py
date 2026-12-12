@@ -2,6 +2,7 @@
 """Slider page for live strip colour tuning (live control tokens, docs/configuration.md).
 
     python3 calibration/knobs.py --ssh USER@HOST --file /path/to/control.txt [--docker CONTAINER] [--port 8795]
+                                 [--set wtb=0.6,wtg=-0.25]
 
 Listens on 127.0.0.1 only. Each change writes "run,<tokens>" to the control file the app polls (over ssh,
 optionally inside a docker container); after 2 s idle the file goes back to exactly "run".
@@ -11,6 +12,9 @@ import argparse, http.server, json, subprocess, threading, urllib.parse
 ap = argparse.ArgumentParser()
 ap.add_argument("--ssh", required=True); ap.add_argument("--file", required=True)
 ap.add_argument("--docker", default=""); ap.add_argument("--port", type=int, default=8795)
+# Every slider is sent on each change, so a slider starting at the code default would undo a live value
+# set earlier in the session. --set gives the starting values instead.
+ap.add_argument("--set", default="", help="starting values, e.g. wtb=0.6,wtg=-0.25")
 A = ap.parse_args()
 KNOBS = [  # token, label, min, max, step, value
     ("wtr", "white LED: remove red", -1, 1, 0.02, 0.2),
@@ -38,7 +42,12 @@ KNOBS = [  # token, label, min, max, step, value
     ("ovb", "override: add blue steps", -16, 16, 1, 0),
     ("ovw", "override: add white steps", -16, 16, 1, 0),
     ("cg", "chroma gamma", 1, 3, 0.05, 2.2),
+    ("stalevel", "frozen picture dim (1 = none, to tune on a paused frame)", 0, 1, 0.05, 0.35),
 ]
+_start = dict(kv.split("=", 1) for kv in A.set.split(",") if "=" in kv)
+_unknown = set(_start) - {k[0] for k in KNOBS}
+if _unknown: ap.error("--set: unknown token(s) " + ", ".join(sorted(_unknown)))
+KNOBS = [k[:5] + ((float(_start[k[0]]),) if k[0] in _start else (k[5],)) for k in KNOBS]
 lock = threading.Lock()
 timer = None
 

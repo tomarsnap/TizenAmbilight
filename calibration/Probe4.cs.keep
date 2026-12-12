@@ -1,0 +1,300 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace TizenAmbilight
+{
+    /// <summary>
+    /// Round 4 device probe (2026-12-12): look for a readable picture-mode / colour-tone / white-balance setting,
+    /// so the strip's white point can follow the TV's. Not part of the app: copy to TizenAmbilight/src/Probe4.cs,
+    /// call <c>Probe4.Start(cfg.Endpoint)</c> after startup and add <c>w["watch"] = Probe4.Summary();</c> to the
+    /// telemetry report.
+    ///
+    /// Read-only (only getters; libvideoenhance has colour-tone SETTERS and none of them is touched).
+    /// 1) Uploads Samsung's .NET TV assemblies and picture libraries for decompiling on the host.
+    /// 2) Scans libraries, binaries, assemblies and /etc for printable strings about colour tone, colour
+    ///    temperature, white balance or picture mode (posted as probe4_inventory.txt) and collects every settings
+    ///    (vconf) key named there, plus every key-shaped string in the settings database files.
+    /// 3) Reads all those keys every 3 s and logs each change, so switching Colour Tone in the menu shows which
+    ///    key follows it. The full key dump is posted as probe4_keys.txt, the change log as probe4_changes.txt.
+    /// </summary>
+    public static class Probe4
+    {
+        [DllImport("libvconf.so.0")] static extern int vconf_get_int(string key, out int val);
+        [DllImport("libvconf.so.0")] static extern int vconf_get_bool(string key, out int val);
+        [DllImport("libvconf.so.0")] static extern int vconf_get_dbl(string key, out double val);
+        [DllImport("libvconf.so.0")] static extern IntPtr vconf_get_str(string key);
+        [DllImport("libc")] static extern void free(IntPtr p);
+
+        static readonly object Lock = new object();
+        static readonly List<string> Changes = new List<string>();
+        static readonly Dictionary<string, string> Values = new Dictionary<string, string>();
+        static string _state = "not started";
+        static int _keyCount, _polls, _uploads;
+        static long _pollMs;
+
+        public static string Summary()
+        {
+            lock (Lock)
+            {
+                var sb = new StringBuilder(_state + " keys=" + _keyCount + " polls=" + _polls + " pollMs=" + _pollMs +
+                                           " uploads=" + _uploads + " changes=" + Changes.Count);
+                int from = Math.Max(0, Changes.Count - 60);
+                for (int i = from; i < Changes.Count; i++) sb.Append(" | ").Append(Changes[i]);
+                return sb.ToString();
+            }
+        }
+
+        public static void Start(string endpoint)
+        {
+            if (string.IsNullOrEmpty(endpoint)) return;
+            var t = new Thread(() => { try { Run(endpoint); } catch (Exception e) { lock (Lock) _state = "threw " + e.GetType().Name + ": " + e.Message; } });
+            t.IsBackground = true; t.Priority = ThreadPriority.BelowNormal; t.Name = "probe4"; t.Start();
+        }
+
+        static readonly Regex Interesting = new Regex(
+            "colou?r_?tone|colou?r_?temp|white_?bal|picture_?mode|pic_?mode|picturemode|colortone|colortemp|whitebal|" +
+            "expert_?setting|wb_?gain|wb_?offset|db/picture|db/pq|db/menu/picture|filmmaker|warm_?[12]|cool_?[12]",
+            RegexOptions.IgnoreCase);
+        static readonly Regex KeyRe = new Regex("^(db|memory|memory_init|file)/[A-Za-z0-9_./-]{2,120}$");
+        static readonly Regex UploadName = new Regex("^Tizen\\.TV\\..*(System|Picture|Setting|Display|Video).*\\.dll$|^libep-system-api-(picture|common|video)\\.so|picture.*\\.so", RegexOptions.IgnoreCase);
+
+        static void Run(string endpoint)
+        {
+            Thread.Sleep(10000);
+            lock (Lock) _state = "uploading";
+            var uploaded = new HashSet<string>();
+            foreach (string dir in new[] { "/usr/share/dotnet.tizen/framework", "/usr/lib", "/prd/usr/lib" })
+            {
+                string[] fs;
+                try { fs = Directory.GetFiles(dir); } catch { continue; }
+                foreach (string f in fs)
+                {
+                    string b = Path.GetFileName(f);
+                    if (!UploadName.IsMatch(b) || !uploaded.Add(b) || uploaded.Count > 30) continue;
+                    try
+                    {
+                        var fi = new FileInfo(f);
+                        if (fi.Length > 24L * 1024 * 1024) continue;
+                        Post(endpoint, "p4lib__" + b, File.ReadAllBytes(f));
+                        lock (Lock) _uploads++;
+                    }
+                    catch (Exception e) { lock (Lock) Changes.Add("upload " + b + " failed: " + e.Message); }
+                }
+            }
+
+            lock (Lock) _state = "scanning";
+            var keys = new SortedSet<string>(StringComparer.Ordinal);
+            var inv = new StringBuilder("probe4 " + Ambilight.Version + " " + DateTime.UtcNow.ToString("o") + "\n");
+            long bytes = 0; int files = 0;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            foreach (string f in Files())
+            {
+                List<string> hits;
+                try { hits = Scan(f, ref bytes, keys); } catch { continue; }
+                files++;
+                if (hits.Count == 0) continue;
+                inv.Append("## ").Append(f).Append('\n');
+                foreach (string h in hits) inv.Append("  ").Append(h).Append('\n');
+                if (inv.Length > 3000000) { inv.Append("TRUNCATED\n"); break; }
+            }
+            inv.Append("scanned ").Append(files).Append(" files, ").Append(bytes >> 20).Append(" MiB in ").Append(sw.ElapsedMilliseconds).Append(" ms\n");
+
+            // Settings storage: vconf keys live as files under kdb (older Tizen) or in buxton2 database files.
+            // Listing them gives keys no binary spells out in one piece (built with sprintf, etc.).
+            foreach (string root in new[] { "/opt/var/kdb", "/var/kdb", "/usr/kdb", "/opt/usr/kdb" })
+                KdbWalk(root, root, 0, keys, inv);
+            foreach (string dir in new[] { "/var/lib/buxton2", "/opt/var/lib/buxton2", "/usr/share/buxton2" })
+            {
+                string[] fs;
+                try { fs = Directory.GetFiles(dir); } catch (Exception e) { inv.Append("## ").Append(dir).Append(": ").Append(e.GetType().Name).Append('\n'); continue; }
+                foreach (string f in fs)
+                {
+                    int before = keys.Count;
+                    try { long b2 = 0; ScanKeysOnly(f, ref b2, keys); } catch (Exception e) { inv.Append("## ").Append(f).Append(": ").Append(e.GetType().Name).Append('\n'); continue; }
+                    inv.Append("## buxton ").Append(f).Append(": +").Append(keys.Count - before).Append(" keys\n");
+                }
+            }
+            Post(endpoint, "probe4_inventory.txt", Encoding.UTF8.GetBytes(inv.ToString()));
+
+            var keyList = new List<string>(keys);
+            if (keyList.Count > 8000) keyList = keyList.GetRange(0, 8000);
+            lock (Lock) { _keyCount = keyList.Count; _state = "watching"; }
+
+            var dump = new StringBuilder();
+            DateTime lastLog = DateTime.MinValue;
+            int lastLogged = 0;
+            while (true)
+            {
+                var t0 = System.Diagnostics.Stopwatch.StartNew();
+                var now = new Dictionary<string, string>(keyList.Count);
+                foreach (string k in keyList) now[k] = ReadKey(k);
+                string ts = DateTime.UtcNow.ToString("HH:mm:ss");
+                bool first;
+                lock (Lock)
+                {
+                    first = _polls == 0;
+                    _polls++; _pollMs = t0.ElapsedMilliseconds;
+                    foreach (var kv in now)
+                    {
+                        string old;
+                        if (Values.TryGetValue(kv.Key, out old) && old != kv.Value)
+                            Changes.Add(ts + " " + kv.Key + ": " + old + " -> " + kv.Value);
+                        Values[kv.Key] = kv.Value;
+                    }
+                }
+                if (first)
+                {
+                    foreach (var kv in now) if (kv.Value != "!err") dump.Append(kv.Key).Append(" = ").Append(kv.Value).Append('\n');
+                    int bad = 0; foreach (var kv in now) if (kv.Value == "!err") bad++;
+                    dump.Append("# unreadable: ").Append(bad).Append(" of ").Append(now.Count).Append('\n');
+                    Post(endpoint, "probe4_keys.txt", Encoding.UTF8.GetBytes(dump.ToString()));
+                    // Unreadable keys cost four failed IPC calls each per poll; keep only the readable ones.
+                    keyList = keyList.FindAll(k => now[k] != "!err");
+                    lock (Lock) _keyCount = keyList.Count;
+                }
+                int nChanges; lock (Lock) nChanges = Changes.Count;
+                if (nChanges != lastLogged && (DateTime.UtcNow - lastLog).TotalSeconds > 10)
+                {
+                    string all; lock (Lock) all = string.Join("\n", Changes);
+                    Post(endpoint, "probe4_changes.txt", Encoding.UTF8.GetBytes(all + "\n"));
+                    lastLog = DateTime.UtcNow; lastLogged = nChanges;
+                }
+                Thread.Sleep(3000);
+            }
+        }
+
+        static void KdbWalk(string root, string dir, int depth, SortedSet<string> keys, StringBuilder inv)
+        {
+            if (depth > 10) return;
+            string[] fs = null, ds = null;
+            try { fs = Directory.GetFiles(dir); ds = Directory.GetDirectories(dir); }
+            catch (Exception e) { if (depth == 0) inv.Append("## kdb ").Append(dir).Append(": ").Append(e.GetType().Name).Append('\n'); return; }
+            if (depth == 0) inv.Append("## kdb ").Append(dir).Append(" readable\n");
+            foreach (string f in fs)
+            {
+                string k = f.Substring(root.Length).TrimStart('/');
+                if (KeyRe.IsMatch(k)) keys.Add(k);
+            }
+            foreach (string d in ds) KdbWalk(root, d, depth + 1, keys, inv);
+        }
+
+        static IEnumerable<string> Files()
+        {
+            var roots = new[] { "/usr/lib", "/prd/usr/lib", "/usr/bin", "/prd/usr/bin", "/usr/sbin", "/prd/usr/sbin",
+                                "/usr/share/dotnet.tizen", "/etc", "/prd/etc", "/usr/share/dbus-1", "/usr/apps", "/prd/usr/apps" };
+            var seen = new HashSet<string>();
+            foreach (string r in roots)
+            {
+                var stack = new Stack<KeyValuePair<string, int>>();
+                stack.Push(new KeyValuePair<string, int>(r, 0));
+                while (stack.Count > 0)
+                {
+                    var cur = stack.Pop();
+                    string[] fs = null, ds = null;
+                    try { fs = Directory.GetFiles(cur.Key); } catch { }
+                    try { ds = Directory.GetDirectories(cur.Key); } catch { }
+                    if (fs != null)
+                        foreach (string f in fs)
+                        {
+                            FileInfo fi;
+                            try { fi = new FileInfo(f); if ((fi.Attributes & FileAttributes.ReparsePoint) != 0) continue; } catch { continue; }
+                            if (fi.Length < 16 || fi.Length > 40L * 1024 * 1024) continue;
+                            if (seen.Add(f)) yield return f;
+                        }
+                    if (ds != null && cur.Value < 6)
+                        foreach (string d in ds)
+                        {
+                            try { if ((new DirectoryInfo(d).Attributes & FileAttributes.ReparsePoint) != 0) continue; } catch { continue; }
+                            stack.Push(new KeyValuePair<string, int>(d, cur.Value + 1));
+                        }
+                }
+            }
+        }
+
+        /// <summary>Printable runs (4..160 chars) matching <see cref="Interesting"/> (max 80 per file). Every
+        /// key-shaped token in a matching run, or a run that is itself key-shaped and picture related, is added
+        /// to <paramref name="keys"/>.</summary>
+        static List<string> Scan(string path, ref long bytes, SortedSet<string> keys)
+        {
+            var hits = new List<string>();
+            var uniq = new HashSet<string>();
+            byte[] data = File.ReadAllBytes(path);
+            bytes += data.Length;
+            int start = -1;
+            for (int i = 0; i <= data.Length; i++)
+            {
+                bool pr = i < data.Length && data[i] >= 0x20 && data[i] < 0x7f;
+                if (pr) { if (start < 0) start = i; continue; }
+                if (start >= 0)
+                {
+                    int len = i - start;
+                    if (len >= 4)
+                    {
+                        string s = Encoding.ASCII.GetString(data, start, Math.Min(len, 160));
+                        if (Interesting.IsMatch(s) && uniq.Add(s))
+                        {
+                            if (hits.Count < 80) hits.Add(s);
+                            foreach (string tok in s.Split(' ', '"', '\'', ',', ';', '=', '(', ')'))
+                                if (KeyRe.IsMatch(tok)) keys.Add(tok);
+                        }
+                        else if (s.StartsWith("db/") && KeyRe.IsMatch(s) &&
+                                 (s.IndexOf("picture", StringComparison.OrdinalIgnoreCase) >= 0 || s.StartsWith("db/pq") ||
+                                  s.StartsWith("db/vp") || s.IndexOf("color", StringComparison.OrdinalIgnoreCase) >= 0))
+                            keys.Add(s);
+                    }
+                    start = -1;
+                }
+            }
+            return hits;
+        }
+
+        static void ScanKeysOnly(string path, ref long bytes, SortedSet<string> keys)
+        {
+            byte[] data = File.ReadAllBytes(path);
+            bytes += data.Length;
+            int start = -1;
+            for (int i = 0; i <= data.Length; i++)
+            {
+                bool pr = i < data.Length && data[i] >= 0x20 && data[i] < 0x7f;
+                if (pr) { if (start < 0) start = i; continue; }
+                if (start >= 0)
+                {
+                    int len = i - start;
+                    if (len >= 5 && len <= 124)
+                    {
+                        string s = Encoding.ASCII.GetString(data, start, len);
+                        if (KeyRe.IsMatch(s)) keys.Add(s);
+                    }
+                    start = -1;
+                }
+            }
+        }
+
+        static string ReadKey(string k)
+        {
+            try
+            {
+                int v; double d;
+                if (vconf_get_int(k, out v) == 0) return "i:" + v;
+                if (vconf_get_bool(k, out v) == 0) return "b:" + v;
+                if (vconf_get_dbl(k, out d) == 0) return "d:" + d;
+                IntPtr p = vconf_get_str(k);
+                if (p != IntPtr.Zero) { string s = Marshal.PtrToStringAnsi(p); free(p); return "s:" + (s.Length > 120 ? s.Substring(0, 120) : s); }
+                return "!err";
+            }
+            catch (Exception e) { return "!" + e.GetType().Name; }
+        }
+
+        static void Post(string endpoint, string name, byte[] data)
+        {
+            var d = new Dictionary<string, object> { { "name", name }, { "data", Convert.ToBase64String(data) } };
+            string err = Json.Post(endpoint + "/file", Json.ToJson(d), 60);
+            if (err != null) Ambilight.L("probe4 post " + name + ": " + err);
+        }
+    }
+}
